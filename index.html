@@ -1390,7 +1390,7 @@ CREATE TABLE historico (
             <input class="form-input" id="crmSignupLink" readonly style="flex:1;min-width:230px">
             <button class="btn btn-primary btn-sm" onclick="copiarLinkCadastro()">Copiar link de cadastro</button>
           </div>
-          <div style="font-weight:600;margin:14px 0 8px">Solicitações aguardando autorização</div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin:14px 0 8px"><span style="font-weight:600">Solicitações aguardando autorização</span><button class="btn btn-secondary btn-sm" onclick="carregarSolicitacoesAcesso()">Atualizar</button></div>
           <div id="solicitacoesAcesso"><div style="color:var(--text-muted);font-size:13px">Carregando solicitações...</div></div>
           <div style="font-weight:600;margin:20px 0 8px">Usuários autorizados</div>
           <div id="usuariosList"></div>
@@ -1931,48 +1931,72 @@ function escaparHtmlCRM(value) {
   }[char]));
 }
 
+let crmAccessRequestLoadId = 0;
+
 async function carregarSolicitacoesAcesso() {
   const el = document.getElementById('solicitacoesAcesso');
   const campoLink = document.getElementById('crmSignupLink');
   if (campoLink) campoLink.value = obterLinkCadastro();
-  if (!el || !APP.supabase || !APP.sbConnected || !isAdmin()) return;
+  if (!el) return;
+
+  const loadId = ++crmAccessRequestLoadId;
+  if (!APP.supabase || !APP.sbConnected) {
+    el.innerHTML = '<div style="color:var(--text-muted);font-size:13px">O CRM está sem conexão com o Supabase. Verifique a conexão e tente novamente.</div><button class="btn btn-secondary btn-sm" style="margin-top:8px" onclick="carregarSolicitacoesAcesso()">Tentar novamente</button>';
+    return;
+  }
+  if (!isAdmin()) {
+    el.innerHTML = '<div style="color:var(--text-muted);font-size:13px">Somente o administrador pode consultar as solicitações.</div>';
+    return;
+  }
+
   el.innerHTML = '<div style="color:var(--text-muted);font-size:13px">Carregando solicitações...</div>';
+  let timeoutId;
+  try {
+    const query = APP.supabase
+      .from('crm_access_requests')
+      .select('user_id,nome,email,created_at')
+      .eq('status', 'pending')
+      .order('created_at', { ascending: true });
+    const timeout = new Promise((_, reject) => {
+      timeoutId = setTimeout(() => reject(new Error('A consulta ao Supabase excedeu 15 segundos.')), 15000);
+    });
+    const { data, error } = await Promise.race([query, timeout]);
+    if (loadId !== crmAccessRequestLoadId) return;
+    if (error) throw error;
 
-  const { data, error } = await APP.supabase
-    .from('crm_access_requests')
-    .select('user_id,nome,email,created_at')
-    .eq('status', 'pending')
-    .order('created_at', { ascending: true });
+    if (!data?.length) {
+      el.innerHTML = '<div style="color:var(--text-muted);font-size:13px">Nenhum cadastro aguardando autorização.</div>';
+      return;
+    }
 
-  if (error) {
+    el.innerHTML = '<div style="display:grid;gap:10px">' + data.map(request => {
+      const id = escaparHtmlCRM(request.user_id);
+      const nome = escaparHtmlCRM(request.nome);
+      const email = escaparHtmlCRM(request.email);
+      const dataPedido = request.created_at ? new Date(request.created_at).toLocaleString('pt-BR') : '';
+      return `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px;background:var(--bg-card2);border:1px solid var(--border);border-radius:var(--radius-sm)">
+          <div>
+            <div style="font-weight:600;color:var(--text-primary)">${nome}</div>
+            <div style="font-size:12px;color:var(--text-secondary)">${email}</div>
+            <div style="font-size:11px;color:var(--text-muted);margin-top:3px">${dataPedido}</div>
+          </div>
+          <div style="display:flex;gap:8px">
+            <button class="btn btn-primary btn-sm" onclick="autorizarSolicitacaoCRM('${id}')">Autorizar</button>
+            <button class="btn btn-secondary btn-sm" onclick="rejeitarSolicitacaoCRM('${id}')">Recusar</button>
+          </div>
+        </div>`;
+    }).join('') + '</div>';
+  } catch (error) {
+    if (loadId !== crmAccessRequestLoadId) return;
     console.error('Erro ao carregar solicitações de acesso:', error);
-    el.innerHTML = '<div style="color:var(--text-muted);font-size:13px">Não foi possível carregar as solicitações agora.</div>';
-    return;
+    const message = error?.message?.includes('15 segundos')
+      ? 'A consulta demorou mais que o esperado. Verifique a conexão com o Supabase e tente novamente.'
+      : 'Não foi possível carregar as solicitações. Verifique a conexão e as permissões e tente novamente.';
+    el.innerHTML = `<div style="color:var(--text-muted);font-size:13px">${message}</div><button class="btn btn-secondary btn-sm" style="margin-top:8px" onclick="carregarSolicitacoesAcesso()">Tentar novamente</button>`;
+  } finally {
+    clearTimeout(timeoutId);
   }
-
-  if (!data?.length) {
-    el.innerHTML = '<div style="color:var(--text-muted);font-size:13px">Nenhum cadastro aguardando autorização.</div>';
-    return;
-  }
-
-  el.innerHTML = '<div style="display:grid;gap:10px">' + data.map(request => {
-    const id = escaparHtmlCRM(request.user_id);
-    const nome = escaparHtmlCRM(request.nome);
-    const email = escaparHtmlCRM(request.email);
-    const dataPedido = request.created_at ? new Date(request.created_at).toLocaleString('pt-BR') : '';
-    return `
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px;background:var(--bg-card2);border:1px solid var(--border);border-radius:var(--radius-sm)">
-        <div>
-          <div style="font-weight:600;color:var(--text-primary)">${nome}</div>
-          <div style="font-size:12px;color:var(--text-secondary)">${email}</div>
-          <div style="font-size:11px;color:var(--text-muted);margin-top:3px">Pedido em ${escaparHtmlCRM(dataPedido)}</div>
-        </div>
-        <div style="display:flex;gap:8px">
-          <button class="btn btn-primary btn-sm" onclick="autorizarSolicitacaoCRM('${id}')">Autorizar</button>
-          <button class="btn btn-danger btn-sm" onclick="rejeitarSolicitacaoCRM('${id}')">Recusar</button>
-        </div>
-      </div>`;
-  }).join('') + '</div>';
 }
 
 async function autorizarSolicitacaoCRM(userId) {
