@@ -1779,6 +1779,15 @@ async function doLogin() {
       return;
     }
 
+    // Garante que o cliente use a sessão recém-retornada antes das consultas protegidas.
+    if (data?.session?.access_token && data?.session?.refresh_token) {
+      const { error: sessionError } = await APP.supabase.auth.setSession({
+        access_token: data.session.access_token,
+        refresh_token: data.session.refresh_token
+      });
+      if (sessionError) throw sessionError;
+    }
+
     // Busca perfil do usuário na tabela usuarios
     const { data: perfil, error: perfilErr } = await APP.supabase
       .from('usuarios').select('*').eq('id', data.user.id).single();
