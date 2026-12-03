@@ -2021,14 +2021,37 @@ async function rejeitarSolicitacaoCRM(userId) {
   await carregarSolicitacoesAcesso();
 }
 
-async function carregarUsuarios() {
-  if (!APP.supabase || !APP.sbConnected) return;
-  const { data, error } = await APP.supabase.from('usuarios').select('*').order('nome');
-  if (error) { console.error('carregarUsuarios erro:', error); return; }
-  APP.usuarios = data || [];
-  renderUsuariosList();
-}
+let crmAuthorizedUsersLoadId = 0;
 
+async function carregarUsuarios() {
+  const el = document.getElementById('usuariosList');
+  if (!el) return;
+  if (!APP.supabase || !APP.sbConnected) {
+    el.innerHTML = '<div style="color:var(--text-muted);font-size:13px">O CRM está sem conexão com o Supabase. Verifique a conexão e tente novamente.</div><button class="btn btn-secondary btn-sm" style="margin-top:8px" onclick="carregarUsuarios()">Tentar novamente</button>';
+    return;
+  }
+
+  const loadId = ++crmAuthorizedUsersLoadId;
+  el.innerHTML = '<div style="color:var(--text-muted);font-size:13px">Carregando usuários autorizados...</div>';
+  let timeoutId;
+  try {
+    const query = APP.supabase.from('usuarios').select('*').order('nome');
+    const timeout = new Promise((_, reject) => {
+      timeoutId = setTimeout(() => reject(new Error('A consulta ao Supabase excedeu 15 segundos.')), 15000);
+    });
+    const { data, error } = await Promise.race([query, timeout]);
+    if (loadId !== crmAuthorizedUsersLoadId) return;
+    if (error) throw error;
+    APP.usuarios = data || [];
+    renderUsuariosList();
+  } catch (error) {
+    if (loadId !== crmAuthorizedUsersLoadId) return;
+    console.error('carregarUsuarios erro:', error);
+    el.innerHTML = '<div style="color:var(--text-muted);font-size:13px">Não foi possível carregar os usuários autorizados. Verifique a conexão e as permissões e tente novamente.</div><button class="btn btn-secondary btn-sm" style="margin-top:8px" onclick="carregarUsuarios()">Tentar novamente</button>';
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
 function renderUsuariosList() {
   const el = document.getElementById('usuariosList');
   if (!el) return;
