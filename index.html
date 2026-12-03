@@ -2181,11 +2181,13 @@ async function enterApp() {
       await loadStagesFromSB();
     }
     await loadVipAyraStagesFromSB();
-    await loadLeadsFromSB(); // leads depois das etapas
+    // Carrega as listas do formulário antes dos leads: um erro em leads
+    // não deve impedir a seleção de empreendimento ou corretor.
     await loadBrokersFromSB();
+    await loadEmpFromSB();
+    await loadLeadsFromSB(); // leads depois das etapas
     await loadTasksFromSB();
     await loadHistoryFromSB();
-    await loadEmpFromSB();
     if (isAdmin()) {
       await carregarUsuarios();
       await carregarSolicitacoesAcesso();
@@ -5379,6 +5381,9 @@ function openModal(id) {
   if (id === 'addLeadModal') {
     const sel = document.getElementById('f_status');
     if (sel) sel.innerHTML = APP.stages.map(s => `<option value="${s.id}">${s.label}</option>`).join('');
+    // Reaplica as opções carregadas antes de abrir o formulário.
+    renderEmpSelect();
+    renderBrokerSelects();
   }
   if (id === 'addTaskModal') {
     const field = document.getElementById('taskCorretorField');
