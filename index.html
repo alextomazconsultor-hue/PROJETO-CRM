@@ -1784,8 +1784,14 @@ async function doLogin() {
       .from('usuarios').select('*').eq('id', data.user.id).single();
 
     if (perfilErr || !perfil) {
-      showLoginError('Usuário sem perfil cadastrado. Contate o administrador para realizar o cadastro.');
-      await APP.supabase.auth.signOut();
+      console.error('Falha ao consultar perfil após login:', perfilErr || 'Perfil não retornado');
+      if (perfilErr && perfilErr.code !== 'PGRST116') {
+        const codigo = perfilErr.code ? ` (código ${perfilErr.code})` : '';
+        showLoginError(`Não foi possível carregar seu perfil agora${codigo}. Atualize a página e tente novamente.`);
+      } else {
+        await APP.supabase.auth.signOut();
+        showLoginError('Usuário sem perfil cadastrado. Contate o administrador para realizar o cadastro.');
+      }
       btn.textContent = 'Entrar no sistema';
       btn.disabled = false;
       return;
