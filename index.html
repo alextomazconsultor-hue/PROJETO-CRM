@@ -616,6 +616,7 @@ html.light .pill-atendimento{color:#6743b5}
       <input type="password" id="loginPass" placeholder="••••••••" onkeydown="if(event.key==='Enter')doLogin()">
     </div>
     <button class="btn-login" id="btnLogin" onclick="doLogin()">Entrar no sistema</button>
+    <div class="login-demo"><a href="./cadastro.html" style="color:var(--purple-light)">Ainda não tem acesso? Solicite seu cadastro</a></div>
   </div>
 </div>
 
@@ -1383,20 +1384,15 @@ CREATE TABLE historico (
         </div>
         <!-- GESTÃO DE USUÁRIOS — só visível para gestor -->
         <div class="settings-section" id="sectionUsuarios" style="display:none">
-          <div class="settings-title">👑 Gestão de Usuários</div>
-          <div class="settings-desc">Crie os acessos individuais de cada corretor e gestor.</div>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px">
-            <input class="form-input" id="uNome" placeholder="Nome completo">
-            <input class="form-input" id="uEmail" placeholder="E-mail" type="email">
+          <div class="settings-title">👑 Gestão de Acesso dos Alunos</div>
+          <div class="settings-desc">Compartilhe o link para o aluno criar a conta. O CRM libera o acesso somente depois da sua autorização.</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0 18px">
+            <input class="form-input" id="crmSignupLink" readonly style="flex:1;min-width:230px">
+            <button class="btn btn-primary btn-sm" onclick="copiarLinkCadastro()">Copiar link de cadastro</button>
           </div>
-          <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:12px">
-            <input class="form-input" id="uSenha" placeholder="Senha (mín. 6 caracteres)" type="password">
-            <select class="form-input" id="uPerfil">
-              <option value="corretor">👤 Corretor</option>
-              <option value="gestor">👑 Gestor</option>
-            </select>
-            <button class="btn btn-primary btn-sm" onclick="criarUsuario()" style="height:38px">Criar usuário</button>
-          </div>
+          <div style="font-weight:600;margin:14px 0 8px">Solicitações aguardando autorização</div>
+          <div id="solicitacoesAcesso"><div style="color:var(--text-muted);font-size:13px">Carregando solicitações...</div></div>
+          <div style="font-weight:600;margin:20px 0 8px">Usuários autorizados</div>
           <div id="usuariosList"></div>
         </div>
       </div>
@@ -1715,7 +1711,18 @@ async function restoreLogin() {
 
     const { data: perfil, error: perfilErr } = await APP.supabase
       .from('usuarios').select('*').eq('id', authData.user.id).single();
-    if (perfilErr || !perfil) return;
+    if (perfilErr || !perfil) {
+      if (perfilErr && perfilErr.code !== 'PGRST116') return;
+      const { data: pedidoAcesso } = await APP.supabase
+        .from('crm_access_requests').select('status').eq('user_id', authData.user.id).maybeSingle();
+      await APP.supabase.auth.signOut();
+      if (pedidoAcesso?.status === 'pending') {
+        showLoginError('Cadastro recebido. Seu acesso está aguardando autorização do administrador.');
+      } else if (pedidoAcesso?.status === 'rejected') {
+        showLoginError('Sua solicitação de acesso foi recusada. Fale com Alex.');
+      }
+      return;
+    }
 
     APP.user = {
       id: authData.user.id,
@@ -1771,7 +1778,14 @@ async function doLogin() {
       .from('usuarios').select('*').eq('id', data.user.id).single();
 
     if (perfilErr || !perfil) {
-      showLoginError('Usuário sem perfil cadastrado. Contate o gestor.');
+      const { data: pedidoAcesso } = await APP.supabase
+        .from('crm_access_requests').select('status').eq('user_id', data.user.id).maybeSingle();
+      const mensagem = pedidoAcesso?.status === 'pending'
+        ? 'Cadastro recebido. Seu acesso está aguardando autorização do administrador.'
+        : pedidoAcesso?.status === 'rejected'
+          ? 'Sua solicitação de acesso foi recusada. Fale com Alex.'
+          : 'Usuário sem perfil cadastrado. Solicite acesso pelo link desta tela.';
+      showLoginError(mensagem);
       await APP.supabase.auth.signOut();
       btn.textContent = 'Entrar no sistema';
       btn.disabled = false;
@@ -1893,59 +1907,94 @@ function initPasswordRecovery() {
   }
 }
 
-// -- GESTÃO DE USUÁRIOS --
-async function criarUsuario() {
-  const nome = document.getElementById('uNome').value.trim();
-  const email = document.getElementById('uEmail').value.trim();
-  const senha = document.getElementById('uSenha').value;
-  const perfil = document.getElementById('uPerfil').value;
+// -- GESTÃO DE ACESSO DOS ALUNOS --
+function obterLinkCadastro() {
+  return new URL('./cadastro.html', window.location.href).href;
+}
 
-  if (!nome || !email || !senha) { toast('Preencha todos os campos', 'error'); return; }
-  if (senha.length < 6) { toast('Senha precisa ter pelo menos 6 caracteres', 'error'); return; }
-
+async function copiarLinkCadastro() {
+  const link = obterLinkCadastro();
+  const campo = document.getElementById('crmSignupLink');
+  if (campo) campo.value = link;
   try {
-    // Cria no Supabase Auth
-    const { data, error } = await APP.supabase.auth.admin.createUser({
-      email, password: senha, email_confirm: true
-    });
-
-    // Se não tiver acesso admin, usa signUp (modo alternativo)
-    let userId;
-    if (error && error.message.includes('not allowed')) {
-      const { data: d2, error: e2 } = await APP.supabase.auth.signUp({ email, password: senha });
-      if (e2) { toast('Erro ao criar usuário: ' + e2.message, 'error'); return; }
-      userId = d2.user.id;
-    } else if (error) {
-      toast('Erro: ' + error.message, 'error'); return;
-    } else {
-      userId = data.user.id;
-    }
-
-    // Insere na tabela usuarios
-    const { error: perfilErr } = await APP.supabase.from('usuarios').insert([{
-      id: userId, nome, email, perfil, corretor_ref: nome
-    }]);
-
-    if (perfilErr) { toast('Erro ao salvar perfil: ' + perfilErr.message, 'error'); return; }
-
-    // Adiciona aos corretores automaticamente
-    if (!APP.brokers.includes(nome)) {
-      APP.brokers.push(nome);
-      saveToLocal();
-      await APP.supabase.from('corretores').insert([{ nome }]);
-      renderBrokerList();
-      renderBrokerSelects();
-    }
-
-    // Limpa form
-    ['uNome','uEmail','uSenha'].forEach(id => document.getElementById(id).value = '');
-    toast(`${nome} criado com sucesso!`, 'success');
-    await carregarUsuarios();
-
-  } catch(e) {
-    console.error('criarUsuario erro:', e);
-    toast('Erro ao criar usuário', 'error');
+    await navigator.clipboard.writeText(link);
+    toast('Link de cadastro copiado!', 'success');
+  } catch (e) {
+    if (campo) { campo.focus(); campo.select(); }
+    toast('Selecione e copie o link exibido.', 'info');
   }
+}
+
+function escaparHtmlCRM(value) {
+  return String(value ?? '').replace(/[&<>"']/g, char => ({
+    '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
+  }[char]));
+}
+
+async function carregarSolicitacoesAcesso() {
+  const el = document.getElementById('solicitacoesAcesso');
+  const campoLink = document.getElementById('crmSignupLink');
+  if (campoLink) campoLink.value = obterLinkCadastro();
+  if (!el || !APP.supabase || !APP.sbConnected || !isAdmin()) return;
+  el.innerHTML = '<div style="color:var(--text-muted);font-size:13px">Carregando solicitações...</div>';
+
+  const { data, error } = await APP.supabase
+    .from('crm_access_requests')
+    .select('user_id,nome,email,created_at')
+    .eq('status', 'pending')
+    .order('created_at', { ascending: true });
+
+  if (error) {
+    console.error('Erro ao carregar solicitações de acesso:', error);
+    el.innerHTML = '<div style="color:var(--text-muted);font-size:13px">Não foi possível carregar as solicitações agora.</div>';
+    return;
+  }
+
+  if (!data?.length) {
+    el.innerHTML = '<div style="color:var(--text-muted);font-size:13px">Nenhum cadastro aguardando autorização.</div>';
+    return;
+  }
+
+  el.innerHTML = '<div style="display:grid;gap:10px">' + data.map(request => {
+    const id = escaparHtmlCRM(request.user_id);
+    const nome = escaparHtmlCRM(request.nome);
+    const email = escaparHtmlCRM(request.email);
+    const dataPedido = request.created_at ? new Date(request.created_at).toLocaleString('pt-BR') : '';
+    return `
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px;background:var(--bg-card2);border:1px solid var(--border);border-radius:var(--radius-sm)">
+        <div>
+          <div style="font-weight:600;color:var(--text-primary)">${nome}</div>
+          <div style="font-size:12px;color:var(--text-secondary)">${email}</div>
+          <div style="font-size:11px;color:var(--text-muted);margin-top:3px">Pedido em ${escaparHtmlCRM(dataPedido)}</div>
+        </div>
+        <div style="display:flex;gap:8px">
+          <button class="btn btn-primary btn-sm" onclick="autorizarSolicitacaoCRM('${id}')">Autorizar</button>
+          <button class="btn btn-danger btn-sm" onclick="rejeitarSolicitacaoCRM('${id}')">Recusar</button>
+        </div>
+      </div>`;
+  }).join('') + '</div>';
+}
+
+async function autorizarSolicitacaoCRM(userId) {
+  if (!isAdmin()) return toast('Somente o administrador pode autorizar acessos.', 'error');
+  const { error } = await APP.supabase.rpc('approve_crm_access', { p_user_id: userId });
+  if (error) {
+    console.error('Erro ao autorizar cadastro:', error);
+    return toast('Não foi possível autorizar: ' + error.message, 'error');
+  }
+  toast('Acesso autorizado. O aluno já pode entrar no CRM.', 'success');
+  await Promise.all([carregarSolicitacoesAcesso(), carregarUsuarios()]);
+}
+
+async function rejeitarSolicitacaoCRM(userId) {
+  if (!isAdmin()) return toast('Somente o administrador pode recusar acessos.', 'error');
+  const { error } = await APP.supabase.rpc('reject_crm_access', { p_user_id: userId });
+  if (error) {
+    console.error('Erro ao recusar cadastro:', error);
+    return toast('Não foi possível recusar: ' + error.message, 'error');
+  }
+  toast('Solicitação recusada.', 'success');
+  await carregarSolicitacoesAcesso();
 }
 
 async function carregarUsuarios() {
@@ -2137,7 +2186,10 @@ async function enterApp() {
     await loadTasksFromSB();
     await loadHistoryFromSB();
     await loadEmpFromSB();
-    if (isGestorOrAdmin()) await carregarUsuarios();
+    if (isAdmin()) {
+      await carregarUsuarios();
+      await carregarSolicitacoesAcesso();
+    }
     startSbHeartbeat();
   } catch(e) {
     console.error('enterApp Supabase erro:', e);
@@ -5076,7 +5128,10 @@ function renderConfig() {
   const sc = document.getElementById('sectionSupabase');
   if (su) su.style.display = isAdmin ? 'block' : 'none';
   if (sc) sc.style.display = isAdmin ? 'block' : 'none';
-  if (isAdmin) renderUsuariosList();
+  if (isAdmin) {
+    renderUsuariosList();
+    carregarSolicitacoesAcesso();
+  }
 }
 
 function renderBrokerSelects() {
