@@ -1467,7 +1467,7 @@ async function connectSupabase() {
     APP.supabase = getSBClient();
 
     // Testa conexão real
-    const { error } = await APP.supabase.from('leads').select('id').limit(1);
+    const { error } = await APP.supabase.from('usuarios').select('id').limit(1);
     if (error) throw error;
 
     APP.sbConnected = true;
@@ -1494,7 +1494,7 @@ async function tryReconnectSupabase() {
     APP.sbKey = APP.sbKey || SB_KEY;
     APP.supabase = getSBClient();
 
-    const { error } = await APP.supabase.from('leads').select('id').limit(1);
+    const { error } = await APP.supabase.from('usuarios').select('id').limit(1);
     if (error) throw error;
 
     APP.sbConnected = true;
@@ -1516,7 +1516,7 @@ function startSbHeartbeat() {
   APP.sbRetryTimer = setInterval(async () => {
     if (!APP.supabase) return;
     try {
-      const { error } = await APP.supabase.from('leads').select('id').limit(1);
+      const { error } = await APP.supabase.from('usuarios').select('id').limit(1);
       if (error) throw error;
       if (!APP.sbConnected) {
         APP.sbConnected = true;
@@ -1529,7 +1529,7 @@ function startSbHeartbeat() {
       APP._sbInstance = null;
       try {
         APP.supabase = getSBClient();
-        const { error: e2 } = await APP.supabase.from('leads').select('id').limit(1);
+        const { error: e2 } = await APP.supabase.from('usuarios').select('id').limit(1);
         if (e2) throw e2;
         APP.sbConnected = true;
         APP.sbRetryCount = 0;
@@ -1573,8 +1573,15 @@ async function loadLeadsFromSB() {
     refreshAll();
   } catch(e) {
     console.error('loadLeadsFromSB catch:', e);
-    APP.sbConnected = false;
+    try {
+      const { error: healthError } = await APP.supabase.from('usuarios').select('id').limit(1);
+      APP.sbConnected = !healthError;
+    } catch (healthError) {
+      console.error('Verificação de conexão Supabase:', healthError);
+      APP.sbConnected = false;
+    }
     updateSbStatus();
+    if (APP.sbConnected) toast('Não foi possível carregar os leads, mas o Supabase continua conectado.', 'error');
   }
 }
 
@@ -2193,7 +2200,13 @@ async function enterApp() {
     startSbHeartbeat();
   } catch(e) {
     console.error('enterApp Supabase erro:', e);
-    APP.sbConnected = false;
+    try {
+      const { error: healthError } = await APP.supabase.from('usuarios').select('id').limit(1);
+      APP.sbConnected = !healthError;
+    } catch (healthError) {
+      console.error('Verificação de conexão Supabase:', healthError);
+      APP.sbConnected = false;
+    }
   }
 
   // So carrega demo se Supabase NAO estiver conectado E nao houver leads
