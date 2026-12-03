@@ -1788,18 +1788,29 @@ async function doLogin() {
       if (sessionError) throw sessionError;
     }
 
-    // Busca perfil do usuário na tabela usuarios
-    const { data: perfil, error: perfilErr } = await APP.supabase
-      .from('usuarios').select('*').eq('id', data.user.id).single();
+    // Consulta o perfil por uma função que valida este token no servidor.
+    const accessToken = data?.session?.access_token;
+    if (!accessToken) throw new Error('A sessão de acesso não foi retornada pelo Supabase.');
 
-    if (perfilErr || !perfil) {
-      console.error('Falha ao consultar perfil após login:', perfilErr || 'Perfil não retornado');
-      if (perfilErr && perfilErr.code !== 'PGRST116') {
-        const codigo = perfilErr.code ? ` (código ${perfilErr.code})` : '';
-        showLoginError(`Não foi possível carregar seu perfil agora${codigo}. Atualize a página e tente novamente.`);
-      } else {
+    const profileResponse = await fetch(`${SB_URL}/functions/v1/crm-get-profile`, {
+      method: 'POST',
+      headers: {
+        apikey: SB_KEY,
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json'
+      },
+      body: '{}'
+    });
+    const profileResult = await profileResponse.json().catch(() => ({}));
+    const perfil = profileResult?.profile;
+
+    if (!profileResponse.ok || !perfil) {
+      console.error('Falha ao consultar perfil após login:', profileResponse.status, profileResult);
+      if (profileResponse.status === 404) {
         await APP.supabase.auth.signOut();
-        showLoginError('Usuário sem perfil cadastrado. Contate o administrador para realizar o cadastro.');
+        showLoginError('Usuário autenticado, mas o perfil não foi encontrado no CRM. Contate o administrador.');
+      } else {
+        showLoginError(profileResult?.error || `Não foi possível validar o perfil (HTTP ${profileResponse.status}). Tente novamente.`);
       }
       btn.textContent = 'Entrar no sistema';
       btn.disabled = false;
