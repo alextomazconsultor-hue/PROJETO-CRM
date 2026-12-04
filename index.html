@@ -745,6 +745,7 @@ html.light .pill-atendimento{color:#6743b5}
     </div>
     <div class="modal-body">
       <div class="form-grid">
+        <div class="form-field full"><label class="form-label" for="pdfGrupo">Lista de leads</label><select class="form-input" id="pdfGrupo" onchange="updateExportPDFStages()"><option value="">Todos os leads</option><option value="vip">Grupo VIP AYRA</option><option value="vip-ativos">Grupo VIP AYRA · Ativos</option><option value="vip-perdidos">Grupo VIP AYRA · Perdidos</option></select></div>
         <div class="form-field"><label class="form-label" for="pdfCorretor">Corretor</label><select class="form-input" id="pdfCorretor" onchange="updateExportPDFCount()"></select></div>
         <div class="form-field"><label class="form-label" for="pdfEtapa">Etapa do funil</label><select class="form-input" id="pdfEtapa" onchange="updateExportPDFCount()"></select></div>
         <div class="form-field"><label class="form-label" for="pdfEmpreendimento">Empreendimento</label><select class="form-input" id="pdfEmpreendimento" onchange="updateExportPDFCount()"></select></div>
@@ -1303,6 +1304,7 @@ CREATE TABLE historico (
           <input class="form-input" id="vipAyraSearch" placeholder="Buscar nome ou telefone" oninput="renderVipAyra()">
           <select class="form-input" id="vipAyraBroker" onchange="renderVipAyra()"></select>
           <select class="form-input" id="vipAyraLeadStatus" onchange="renderVipAyra()" aria-label="Exibir leads ativos ou perdidos"><option value="ativos">Leads ativos</option><option value="perdidos">Leads perdidos</option></select>
+          <button class="btn btn-secondary" onclick="openExportPDF('vip')">Exportar PDF</button>
           <button class="btn btn-primary" onclick="openVipAyraAdd()">+ Incluir contato</button><button class="btn btn-secondary" id="vipAyraEditStagesBtn" onclick="openVipAyraStagesModal()" style="display:none">✏️ Editar etapas</button>
         </div>
         <p style="font-size:12px;color:var(--text-muted);margin:0 0 14px">Acompanhe os indicadores do grupo, mova os cards entre etapas e marque um contato como perdido sem criar uma coluna para isso.</p>
@@ -2353,10 +2355,11 @@ function updateBadges() {
 
 // -- EXPORTAR LEADS EM PDF --
 let pdfExportLeads=[];
-async function openExportPDF() {
+async function openExportPDF(grupo='') {
   openModal('exportPdfModal');
-  const campos=['pdfCorretor','pdfEtapa','pdfEmpreendimento','pdfOrigem','pdfInicio','pdfFim','pdfBusca'];
+  const campos=['pdfGrupo','pdfCorretor','pdfEtapa','pdfEmpreendimento','pdfOrigem','pdfInicio','pdfFim','pdfBusca'];
   campos.forEach(id=>{const el=document.getElementById(id);el.value='';el.disabled=true});
+  document.getElementById('pdfGrupo').value=grupo;
   document.getElementById('pdfExportCount').textContent='Carregando leads para exportação...';
   document.getElementById('pdfExportSubmit').disabled=true;
   try {
@@ -2377,15 +2380,33 @@ async function openExportPDF() {
   }
   const options=(values,label)=>'<option value="">'+label+'</option>'+[...new Set(values.map(v=>String(v||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'pt-BR')).map(x=>'<option value="'+agentEscape(x)+'">'+agentEscape(x)+'</option>').join('');
   document.getElementById('pdfCorretor').innerHTML=options(pdfExportLeads.map(l=>l.corretor),'Todos os corretores');
-  const etapas=[...new Set(pdfExportLeads.map(l=>l.status).filter(Boolean))];
-  document.getElementById('pdfEtapa').innerHTML='<option value="">Todas as etapas</option>'+etapas.map(id=>'<option value="'+agentEscape(id)+'">'+agentEscape(STATUS_LABELS[id]||id)+'</option>').join('');
   document.getElementById('pdfEmpreendimento').innerHTML=options(pdfExportLeads.map(l=>l.empreendimento),'Todos os empreendimentos');
   document.getElementById('pdfOrigem').innerHTML=options(pdfExportLeads.map(l=>l.origem),'Todas as origens');
   campos.forEach(id=>document.getElementById(id).disabled=false);
+  updateExportPDFStages();
+}
+function leadPertenceAoGrupoPDF(lead,grupo){
+  if(!grupo)return true;
+  if(!lead.vip_ayra_etapa)return false;
+  if(grupo==='vip-ativos')return !lead.vip_ayra_perdido;
+  if(grupo==='vip-perdidos')return !!lead.vip_ayra_perdido;
+  return true;
+}
+function etapaLeadPDF(lead,grupo){
+  return grupo?lead.vip_ayra_etapa:lead.status;
+}
+function rotuloEtapaPDF(id,grupo){
+  return grupo?(VIP_AYRA_STAGES.find(stage=>stage.id===id)?.label||id):(STATUS_LABELS[id]||id);
+}
+function updateExportPDFStages(){
+  const grupo=document.getElementById('pdfGrupo').value;
+  const etapas=[...new Set(pdfExportLeads.filter(l=>leadPertenceAoGrupoPDF(l,grupo)).map(l=>etapaLeadPDF(l,grupo)).filter(Boolean))];
+  document.getElementById('pdfEtapa').innerHTML='<option value="">Todas as etapas</option>'+etapas.map(id=>'<option value="'+agentEscape(id)+'">'+agentEscape(rotuloEtapaPDF(id,grupo))+'</option>').join('');
   updateExportPDFCount();
 }
 function filtrosExportPDF(){
   return {
+    grupo:document.getElementById('pdfGrupo').value,
     corretor:document.getElementById('pdfCorretor').value,
     etapa:document.getElementById('pdfEtapa').value,
     empreendimento:document.getElementById('pdfEmpreendimento').value,
@@ -2401,7 +2422,8 @@ function filtrarLeadsPDF(leads,f) {
   const digits=f.busca.replace(/\D/g,'');
   return leads.filter(l=>{
     if(f.corretor&&String(l.corretor||'').trim().toLocaleLowerCase('pt-BR')!==f.corretor.trim().toLocaleLowerCase('pt-BR'))return false;
-    if(f.etapa&&l.status!==f.etapa)return false;
+    if(!leadPertenceAoGrupoPDF(l,f.grupo))return false;
+    if(f.etapa&&etapaLeadPDF(l,f.grupo)!==f.etapa)return false;
     if(f.empreendimento&&l.empreendimento!==f.empreendimento)return false;
     if(f.origem&&l.origem!==f.origem)return false;
     if(inicio||fim){
@@ -2421,26 +2443,45 @@ function updateExportPDFCount(){
 }
 // Gerador local de PDF para quando os scripts externos não carregarem.
 function exportLeadsPDFLocal(leads,f){
-  const clean=x=>String(x??'-').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^\x20-\x7E]/g,'?');
-  const escPdf=x=>clean(x).replace(/[\\()]/g,match=>'\\'+match);
+  const clean=x=>String(x??'-').normalize('NFC').replace(/[^\x20-\x7E\xA0-\xFF]/gu,'?');
+  const escPdf=x=>clean(x).replace(/[\\()\xA0-\xFF]/g,c=>c.charCodeAt(0)>=160?'\\'+c.charCodeAt(0).toString(8):'\\'+c);
   const cols=[['Nome',22,175],['Telefone',201,95],['E-mail',302,175],['Empreendimento',483,126],['Etapa',615,112],['Corretor',733,88]];
   const truncate=(value,width)=>{const v=clean(value);const max=Math.floor(width/4.5);return v.length>max?v.slice(0,max-3)+'...':v};
   const pages=[];
-  for(let offset=0;offset<leads.length;offset+=32){
-    const chunk=leads.slice(offset,offset+32),commands=[];
-    const draw=(x,y,value,size=9)=>commands.push('BT /F1 '+size+' Tf '+x+' '+y+' Td ('+escPdf(value)+') Tj ET');
-    draw(22,565,'Leads do CRM 3Ps',15);
-    draw(22,547,'Filtros: '+truncate(f.corretor||'Todos os corretores',130)+' | '+truncate(f.etapa?(STATUS_LABELS[f.etapa]||f.etapa):'Todas as etapas',210)+' | '+truncate(f.empreendimento||'Todos os empreendimentos',150),9);
-    draw(22,530,'Total: '+leads.length+' leads  |  Pagina '+(pages.length+1),9);
+  let commands=[],y;
+  const draw=(x,y,value,size=9)=>commands.push('BT /F1 '+size+' Tf '+x+' '+y+' Td ('+escPdf(value)+') Tj ET');
+  const startPage=()=>{
+    commands=[];
+    pages.push(commands);
+    draw(22,565,f.grupo?'Grupo VIP AYRA · CRM 3Ps':'Leads do CRM 3Ps',15);
+    draw(22,547,'Filtros: '+truncate(f.corretor||'Todos os corretores',130)+' | '+truncate(f.etapa?rotuloEtapaPDF(f.etapa,f.grupo):'Todas as etapas',210)+' | '+truncate(f.empreendimento||'Todos os empreendimentos',150),9);
+    draw(22,530,'Total: '+leads.length+' leads  |  Página '+pages.length,9);
     cols.forEach(([name,x])=>draw(x,506,name,9));
-    chunk.forEach((l,i)=>{
-      const y=489-i*14;
-      [l.nome,l.telefone,l.email,l.empreendimento,STATUS_LABELS[l.status]||l.status,l.corretor].forEach((v,j)=>draw(cols[j][1],y,truncate(v,cols[j][2]),8));
-    });
-    pages.push(commands.join('\n')+'\n');
+    y=489;
+  };
+  startPage();
+  for(const lead of leads){
+    const notes=String(lead.observacoes??'').trim()||'-';
+    const lines=('Observações: '+notes).split(/\r\n|\r|\n/).flatMap(line=>line.trim().match(/.{1,105}(?:\s+|$)|.{1,105}/gu)||['']);
+    if(y<54)startPage();
+    const stage=rotuloEtapaPDF(etapaLeadPDF(lead,f.grupo),f.grupo);
+    const label=f.grupo&&lead.vip_ayra_perdido?'Perdido · '+(stage||'-'):stage;
+    [lead.nome,lead.telefone,lead.email,lead.empreendimento,label,lead.corretor].forEach((v,k)=>draw(cols[k][1],y,truncate(v,cols[k][2]),8));
+    y-=13;
+    for(const line of lines){
+      if(y<28){
+        startPage();
+        draw(22,y,truncate((lead.nome||'-')+' (observações, continuação)',700),9);
+        y-=13;
+      }
+      draw(22,y,line.trim(),9);
+      y-=12;
+    }
+    y-=8;
   }
-  const objects=['','<< /Type /Catalog /Pages 2 0 R >>','','<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'];
-  pages.forEach((stream,i)=>{
+  const objects=['','<< /Type /Catalog /Pages 2 0 R >>','','<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>'];
+  pages.forEach((commands,i)=>{
+    const stream=commands.join('\n')+'\n';
     const pageId=4+i*2,contentId=pageId+1;
     objects[pageId]='<< /Type /Page /Parent 2 0 R /MediaBox [0 0 842 595] /Resources << /Font << /F1 3 0 R >> >> /Contents '+contentId+' 0 R >>';
     objects[contentId]='<< /Length '+stream.length+' >>\nstream\n'+stream+'endstream';
