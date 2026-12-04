@@ -1,4 +1,4 @@
-const CACHE_NAME = '3ps-crm-v10';
+const CACHE_NAME = '3ps-crm-v11';
 const ASSETS = [
   '/PROJETO-CRM/',
   '/PROJETO-CRM/index.html',
