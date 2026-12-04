@@ -663,7 +663,7 @@ html.light .pill-atendimento{color:#6743b5}
         <div class="form-field"><label class="form-label">Origem</label>
           <select class="form-input" id="e_origem">
             <option value="">Selecione...</option>
-            <option>Indicação</option><option>Site</option><option>Walk-in</option><option>Instagram</option><option>Facebook</option><option>WhatsApp</option><option>Outro</option>
+            <option>Indicação</option><option>Site</option><option>Walk-in</option><option>Instagram</option><option>Campanha Alex</option><option>Facebook</option><option>WhatsApp</option><option>Outro</option>
           </select>
         </div>
         <div class="form-field"><label class="form-label">Empreendimento</label>
@@ -780,7 +780,7 @@ html.light .pill-atendimento{color:#6743b5}
         <div class="form-field"><label class="form-label">Origem do Lead</label>
           <select class="form-input" id="f_origem">
             <option value="">Selecione...</option>
-            <option>Instagram</option><option>Facebook</option><option>Google</option><option>Portal Im veis</option><option>Indicação</option><option>Site</option><option>Walk-in</option><option>Outro</option>
+            <option>Instagram</option><option>Campanha Alex</option><option>Facebook</option><option>Google</option><option>Portal Im veis</option><option>Indicação</option><option>Site</option><option>Walk-in</option><option>Outro</option>
           </select>
         </div>
         <div class="form-field"><label class="form-label">Empreendimento de Interesse</label><select class="form-input" id="f_empreendimento"><option value="">Selecione...</option></select></div>
@@ -4007,7 +4007,7 @@ function renderSinglePreview() {
     `<option value="${e}" ${d.empreendimento===e?'selected':''}>${e||'Selecione...'}</option>`).join('');
   const statusOpts = APP.stages.map(s =>
     `<option value="${s.id}" ${d.status===s.id?'selected':''}>${s.label}</option>`).join('');
-  const origOpts = ['','Indicação','Site','Walk-in','Instagram','Facebook','WhatsApp','Outro'].map(o =>
+  const origOpts = ['','Indicação','Site','Walk-in','Instagram','Campanha Alex','Facebook','WhatsApp','Outro'].map(o =>
     `<option value="${o}" ${d.origem===o?'selected':''}>${o||'Selecione...'}</option>`).join('');
 
   document.getElementById('agentPreviewContent').innerHTML = `
